@@ -28,6 +28,7 @@ const (
 type Spec struct {
 	ID           string
 	SystemPrompt string
+	Model        llm.Model
 	Provider     llm.Provider
 	Registry     *tool.Registry
 	AllowTools   []string // empty = all tools from Registry
@@ -67,6 +68,10 @@ func New(spec Spec) *Instance {
 	if spec.MaxIter <= 0 {
 		spec.MaxIter = 100
 	}
+	model := spec.Model
+	if model == nil {
+		model = llm.FromProvider(spec.Provider)
+	}
 	reg := spec.Registry
 	if reg != nil && len(spec.AllowTools) > 0 {
 		reg = reg.View(spec.AllowTools)
@@ -93,6 +98,7 @@ func New(spec Spec) *Instance {
 		outer.Emit(ev)
 	})
 	runner := &agent.Runner{
+		Model:      model,
 		Provider:   spec.Provider,
 		Registry:   reg,
 		Events:     inner,
@@ -103,11 +109,7 @@ func New(spec Spec) *Instance {
 			return toolMetaFromGraph(ctx, toolName, toolCallID)
 		},
 	}
-	schemas := []map[string]any(nil)
-	if reg != nil {
-		schemas = reg.Schemas()
-	}
-	mgr := agentctx.New(spec.MaxContext, spec.Provider, schemas, spec.Reporter)
+	mgr := agentctx.NewWithModel(spec.MaxContext, model, spec.Reporter)
 	// PersistSession defers system prompt until RunOnce (after optional load).
 	if spec.Persist != PersistSession && spec.SystemPrompt != "" {
 		mgr.AppendSystem(spec.SystemPrompt)

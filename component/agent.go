@@ -110,8 +110,8 @@ func (a *Agent) PublishedOutputs() []OutputSpec { return a.effectiveOutputs() }
 
 func (a *Agent) BuildNode(rt Runtime) (graph.NodeFunc, error) {
 	deps := depsFromHost(rt.Host)
-	if deps == nil || deps.Provider == nil {
-		return nil, fmt.Errorf("component agent: ExecDeps.Provider required")
+	if deps == nil || (deps.Model == nil && deps.Provider == nil) {
+		return nil, fmt.Errorf("component agent: ExecDeps.Model or Provider required")
 	}
 	cfg := a.cfg
 	nodeID := rt.NodeID
@@ -252,7 +252,7 @@ func cloneRegistryWithSpawn(parent *tool.Registry, deps *ExecDeps, spawnIDs []st
 	if _, ok := parent.Get("spawn"); ok {
 		return parent
 	}
-	_ = agentspec.RegisterSpawn(parent, deps.Provider, agentspec.SpawnConfig{Children: children})
+	_ = agentspec.RegisterSpawnWithModel(parent, deps.Model, deps.Provider, agentspec.SpawnConfig{Children: children})
 	return parent
 }
 
