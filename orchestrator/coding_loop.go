@@ -24,6 +24,7 @@ type CodingLoopConfig struct {
 	Goal         string
 	MaxIter      int
 	SystemPrompt string
+	Model        llm.Model
 	Provider     llm.Provider
 	Registry     *tool.Registry
 	Reporter     console.Reporter
@@ -58,8 +59,8 @@ type CodingLoopResult struct {
 // Implementer conversation persists across iterations within one Invoke;
 // verifier/updater are fresh each time. See ADR 0004 for Resume limits.
 func RunCodingLoop(ctx context.Context, cfg CodingLoopConfig) (CodingLoopResult, error) {
-	if cfg.Provider == nil {
-		return CodingLoopResult{}, fmt.Errorf("orchestrator: coding loop requires Provider")
+	if cfg.Model == nil && cfg.Provider == nil {
+		return CodingLoopResult{}, fmt.Errorf("orchestrator: coding loop requires Model or Provider")
 	}
 	if cfg.MaxIter <= 0 {
 		cfg.MaxIter = 5
@@ -83,6 +84,7 @@ func RunCodingLoop(ctx context.Context, cfg CodingLoopConfig) (CodingLoopResult,
 	implSpec := agentspec.Spec{
 		ID:           "implementer",
 		SystemPrompt: cfg.SystemPrompt,
+		Model:        cfg.Model,
 		Provider:     cfg.Provider,
 		Registry:     cfg.Registry,
 		MaxContext:   cfg.MaxContext,
@@ -132,6 +134,7 @@ func RunCodingLoop(ctx context.Context, cfg CodingLoopConfig) (CodingLoopResult,
 		ver := agentspec.New(agentspec.Spec{
 			ID:           "verifier",
 			SystemPrompt: cfg.SystemPrompt,
+			Model:        cfg.Model,
 			Provider:     cfg.Provider,
 			Registry:     cfg.Registry,
 			MaxContext:   cfg.MaxContext,
@@ -181,6 +184,7 @@ func RunCodingLoop(ctx context.Context, cfg CodingLoopConfig) (CodingLoopResult,
 		upd := agentspec.New(agentspec.Spec{
 			ID:           "updater",
 			SystemPrompt: cfg.SystemPrompt,
+			Model:        cfg.Model,
 			Provider:     cfg.Provider,
 			Registry:     cfg.Registry,
 			AllowTools:   allow,

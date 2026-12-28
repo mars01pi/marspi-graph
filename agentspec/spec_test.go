@@ -41,6 +41,23 @@ func TestRunOnceSuccess(t *testing.T) {
 	}
 }
 
+func TestRunOnceInjectedModel(t *testing.T) {
+	model := llm.ModelFunc(func(ctx context.Context, request llm.GenerateRequest, onChunk llm.StreamHandler) (llm.Response, error) {
+		if len(request.Messages) != 1 || request.Messages[0]["content"] != "hi" {
+			t.Fatalf("unexpected request: %+v", request)
+		}
+		return llm.Response{FinishReason: "stop", Content: "injected"}, nil
+	})
+	inst := agentspec.New(agentspec.Spec{
+		ID:    "injected",
+		Model: model,
+	})
+	out, err := inst.RunOnce(context.Background(), "hi")
+	if err != nil || out != "injected" {
+		t.Fatalf("out=%q err=%v", out, err)
+	}
+}
+
 func TestRunOnceCancel(t *testing.T) {
 	block := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

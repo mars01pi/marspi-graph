@@ -30,6 +30,7 @@ type OnInterruptFunc func(ctx context.Context, info InterruptInfo) (approve bool
 
 // Bindings are runtime dependencies that cannot live in a serializable Spec.
 type Bindings struct {
+	Model        llm.Model
 	Provider     llm.Provider
 	Registry     *tool.Registry
 	Reporter     console.Reporter

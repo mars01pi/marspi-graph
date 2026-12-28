@@ -14,6 +14,7 @@ func buildNode(n NodeSpec, b Bindings, fail failHook, idx refIndex) (graph.NodeF
 		return nil, err
 	}
 	deps := &component.ExecDeps{
+		Model:         b.Model,
 		Provider:      b.Provider,
 		Registry:      b.Registry,
 		Reporter:      b.Reporter,

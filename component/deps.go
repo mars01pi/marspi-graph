@@ -11,6 +11,7 @@ import (
 
 // ExecDeps are host-injected runtime services for component BuildNode.
 type ExecDeps struct {
+	Model         llm.Model
 	Provider      llm.Provider
 	Registry      *tool.Registry
 	Reporter      console.Reporter

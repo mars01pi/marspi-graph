@@ -54,6 +54,7 @@ type SupervisorConfig struct {
 	Workers      []WorkerSpec
 	MaxSteps     int // supervisor+worker hops; default 12
 	SystemPrompt string
+	Model        llm.Model
 	Provider     llm.Provider
 	Registry     *tool.Registry
 	Reporter     console.Reporter
@@ -92,8 +93,8 @@ type SupervisorResult struct {
 
 // RunSupervisor builds and invokes a supervisor ↔ workers star graph.
 func RunSupervisor(ctx context.Context, cfg SupervisorConfig) (SupervisorResult, error) {
-	if cfg.Decide == nil && cfg.Provider == nil {
-		return SupervisorResult{}, fmt.Errorf("orchestrator: supervisor requires Provider or Decide")
+	if cfg.Decide == nil && cfg.Model == nil && cfg.Provider == nil {
+		return SupervisorResult{}, fmt.Errorf("orchestrator: supervisor requires Model, Provider, or Decide")
 	}
 	if len(cfg.Workers) == 0 {
 		return SupervisorResult{}, fmt.Errorf("orchestrator: supervisor requires at least one worker")
@@ -221,8 +222,8 @@ func RunSupervisor(ctx context.Context, cfg SupervisorConfig) (SupervisorResult,
 				}
 				out = text
 			} else {
-				if cfg.Provider == nil {
-					return nil, fmt.Errorf("orchestrator: worker %q needs Provider or Run", w.ID)
+				if cfg.Model == nil && cfg.Provider == nil {
+					return nil, fmt.Errorf("orchestrator: worker %q needs Model, Provider, or Run", w.ID)
 				}
 				sys := w.SystemPrompt
 				if sys == "" {
@@ -231,6 +232,7 @@ func RunSupervisor(ctx context.Context, cfg SupervisorConfig) (SupervisorResult,
 				spec := agentspec.Spec{
 					ID:           w.ID,
 					SystemPrompt: sys,
+					Model:        cfg.Model,
 					Provider:     cfg.Provider,
 					Registry:     cfg.Registry,
 					AllowTools:   w.AllowTools,
@@ -394,14 +396,18 @@ func decideNext(ctx context.Context, cfg SupervisorConfig, s graph.State) (Decis
 	allowed := workerAllowSet(cfg.Workers)
 	tools := handoffToolSchema(cfg.Workers)
 	prompt := buildSupervisorPrompt(cfg, s)
-	resp, err := callLLMWithTools(ctx, cfg.Provider, prompt, tools)
+	model := cfg.Model
+	if model == nil {
+		model = llm.FromProvider(cfg.Provider)
+	}
+	resp, err := callLLMWithTools(ctx, model, prompt, tools)
 	if err != nil {
 		return Decision{}, err
 	}
 	d, err := DecisionFromToolCalls(resp, allowed)
 	if err != nil {
 		retry := prompt + "\n\nPrevious response was invalid. You MUST call the handoff tool (do not write JSON in the message body)."
-		resp2, err2 := callLLMWithTools(ctx, cfg.Provider, retry, tools)
+		resp2, err2 := callLLMWithTools(ctx, model, retry, tools)
 		if err2 != nil {
 			return Decision{}, err
 		}
@@ -468,15 +474,14 @@ func formatWorkerPrompt(w WorkerSpec, goal, task string, s graph.State) string {
 	return b.String()
 }
 
-func callLLMWithTools(ctx context.Context, p llm.Provider, userText string, tools []map[string]any) (llm.Response, error) {
-	msgs := []llm.Message{
-		{"role": "user", "content": userText},
+func callLLMWithTools(ctx context.Context, model llm.Model, userText string, tools []map[string]any) (llm.Response, error) {
+	retries := 2
+	request := llm.GenerateRequest{
+		Messages: []llm.Message{{"role": "user", "content": userText}},
+		Tools:    tools,
+		Options:  llm.RequestOptions{Timeout: 120 * time.Second, MaxRetries: &retries},
 	}
-	raw, err := llm.RequestContext(ctx, p.APIURL(), p.BuildBody(msgs, tools), p.Headers(), 120*time.Second, 2)
-	if err != nil {
-		return llm.Response{}, err
-	}
-	return p.ParseResponse(raw), nil
+	return llm.Call(ctx, model, request, nil)
 }
 
 func truncate(s string, n int) string {

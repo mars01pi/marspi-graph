@@ -23,6 +23,7 @@ type ChildSpec struct {
 	ID           string
 	Description  string // shown in spawn tool description for routing
 	SystemPrompt string
+	Model        llm.Model    // nil → inherit parentModel from RegisterSpawnWithModel
 	Provider     llm.Provider // nil → inherit parentProvider from RegisterSpawn
 	Registry     *tool.Registry
 	AllowTools   []string
@@ -39,6 +40,12 @@ type SpawnConfig struct {
 // RegisterSpawn adds a ContextualTool named "spawn" to parent.
 // parentProvider is used when a ChildSpec has a nil Provider.
 func RegisterSpawn(parent *tool.Registry, parentProvider llm.Provider, cfg SpawnConfig) error {
+	return RegisterSpawnWithModel(parent, nil, parentProvider, cfg)
+}
+
+// RegisterSpawnWithModel adds spawn support with an injectable model.
+// Provider remains available for compatibility with older callers.
+func RegisterSpawnWithModel(parent *tool.Registry, parentModel llm.Model, parentProvider llm.Provider, cfg SpawnConfig) error {
 	if parent == nil {
 		return fmt.Errorf("agentspec: RegisterSpawn requires parent registry")
 	}
@@ -66,8 +73,8 @@ func RegisterSpawn(parent *tool.Registry, parentProvider llm.Provider, cfg Spawn
 			return fmt.Errorf("agentspec: duplicate child id %q", id)
 		}
 		c.ID = id
-		if c.Provider == nil && parentProvider == nil {
-			return fmt.Errorf("agentspec: child %q needs Provider or parentProvider", id)
+		if c.Model == nil && c.Provider == nil && parentModel == nil && parentProvider == nil {
+			return fmt.Errorf("agentspec: child %q needs Model, Provider, parentModel, or parentProvider", id)
 		}
 		byID[id] = c
 		label := c.Description
@@ -79,6 +86,7 @@ func RegisterSpawn(parent *tool.Registry, parentProvider llm.Provider, cfg Spawn
 
 	t := &spawnTool{
 		children:       byID,
+		parentModel:    parentModel,
 		parentProvider: parentProvider,
 		maxDepth:       cfg.MaxDepth,
 		maxOutput:      cfg.MaxOutput,
@@ -114,6 +122,7 @@ func WithSpawnDepth(ctx context.Context, depth int) context.Context {
 type spawnTool struct {
 	tool.Base
 	children       map[string]ChildSpec
+	parentModel    llm.Model
 	parentProvider llm.Provider
 	maxDepth       int
 	maxOutput      int
@@ -190,7 +199,11 @@ func (t *spawnTool) RunCtx(ctx context.Context, _ tool.ExecutionMeta, args map[s
 		return tool.Fail(fmt.Sprintf("spawn unknown agent_type %q", agentType))
 	}
 
+	model := child.Model
 	provider := child.Provider
+	if model == nil {
+		model = t.parentModel
+	}
 	if provider == nil {
 		provider = t.parentProvider
 	}
@@ -202,6 +215,7 @@ func (t *spawnTool) RunCtx(ctx context.Context, _ tool.ExecutionMeta, args map[s
 	inst := New(Spec{
 		ID:           child.ID,
 		SystemPrompt: child.SystemPrompt,
+		Model:        model,
 		Provider:     provider,
 		Registry:     child.Registry,
 		AllowTools:   child.AllowTools,
